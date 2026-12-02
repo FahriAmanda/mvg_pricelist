@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
   const query = getQuery(event)
   const store = getStoreState()
 
-  await fetchAllSheets()
+  await fetchAllSheets(query.refresh === '1' || query.refresh === 'true')
 
   // Follow ERP live stock via fast 10s TTL memory cache
   await refreshErpStockMap()

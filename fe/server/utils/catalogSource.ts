@@ -916,18 +916,50 @@ export function parseSheetRows(categoryId: string, rawCsv: string, categoryExtra
     // 2. MVG: Moka Effect
     // ==========================================
     case 'mvg_moka_effect': {
+      let headerIdx = -1
+      let codeCol = 0
+      let skuCol = 1
+      let titleCol = 3
+      let priceCol = 4
+      let descCol = 5
+      let catCol = 6
+
+      for (let h = 0; h < Math.min(5, rows.length); h++) {
+        const hr = rows[h] || []
+        const upper = hr.map((c) => (c || '').trim().toUpperCase())
+        const idxSku = upper.findIndex((c) => c === 'SKU ERP' || c === 'SKU')
+        const idxPrice = upper.findIndex((c) => c === 'PRICE' || c === 'HARGA')
+        const idxTitle = upper.findIndex((c) => c.includes('NAMA PRODUK') || c === 'TITLE' || c === 'MODEL')
+        if (idxSku >= 0 && idxPrice >= 0 && idxTitle >= 0) {
+          headerIdx = h
+          skuCol = idxSku
+          priceCol = idxPrice
+          titleCol = idxTitle
+          const idxNo = upper.findIndex((c) => c === 'NO.' || c === 'NO' || c === 'CODE')
+          const idxDesc = upper.findIndex((c) => c.includes('DESKRIPSI') || c === 'DESCRIPTION')
+          const idxCat = upper.findIndex((c) => c === 'CATEGORY' || c === 'KATEGORI')
+          if (idxNo >= 0) codeCol = idxNo
+          if (idxDesc >= 0) descCol = idxDesc
+          if (idxCat >= 0) catCol = idxCat
+          break
+        }
+      }
+
+      const startIdx = headerIdx >= 0 ? headerIdx + 1 : 2
+      const hasModernHeaders = headerIdx >= 0
       let seq = 0
-      for (let i = 2; i < rows.length; i++) {
+      for (let i = startIdx; i < rows.length; i++) {
         const r = rows[i]
         if (!r || !r.length) continue
-        const code = r[0]?.trim() || ''
-        const title = r[2]?.trim().replace(/\n+/g, ' ') || ''
-        const price = parsePrice(r[3])
-        const link = r[4]?.trim() || ''
-        const sku = r[5]?.trim() || `SFX-MOKA-${code || i}`
-        const desc = r[6]?.trim() || ''
-        const cat = r[7]?.trim() || 'Special Effects'
-        if (!title && !sku) continue
+        const code = r[codeCol]?.trim() || ''
+        const title = (hasModernHeaders ? r[titleCol] : r[2])?.trim().replace(/\n+/g, ' ') || ''
+        const price = parsePrice(hasModernHeaders ? r[priceCol] : r[3])
+        const link = hasModernHeaders ? '' : (r[4]?.trim() || '')
+        const rawSku = (hasModernHeaders ? r[skuCol] : r[5])?.trim() || ''
+        const sku = rawSku || `SFX-MOKA-${code || i}`
+        const desc = (hasModernHeaders ? r[descCol] : r[6])?.trim() || ''
+        const cat = (hasModernHeaders ? r[catCol] : r[7])?.trim() || 'Special Effects'
+        if (!title && !rawSku) continue
         seq++
 
         const skuKey = sku.toLowerCase()
@@ -950,7 +982,8 @@ export function parseSheetRows(categoryId: string, rawCsv: string, categoryExtra
           videoUrl: link || undefined,
           metadata: {
             code,
-            videoUrl: link,
+            skuErp: rawSku || undefined,
+            videoUrl: link || undefined,
             no: seq
           },
           updatedAt: new Date().toISOString()
@@ -1546,6 +1579,24 @@ export function parseSheetRows(categoryId: string, rawCsv: string, categoryExtra
       // has two authoritative package records per product: Modular (PKT) and
       // Cabinet (FNC). Each needs its own ERP mapping and price decision.
       const masterFormat = rows.some(r => r.length >= 61 && /^\d+$/.test((r[0] || '').trim()) && Boolean((r[3] || '').trim()))
+      let hdrModuleSku = -1
+      let hdrModPrice = -1
+      let hdrModSku = -1
+      let hdrCabPrice = -1
+      let hdrCabSku = -1
+      for (let h = 0; h < Math.min(6, rows.length); h++) {
+        const hr = rows[h] || []
+        for (let c = 0; c < hr.length; c++) {
+          const cell = (hr[c] || '').trim().replace(/\s+/g, ' ').toUpperCase()
+          if (cell === 'SKU ERP' && c >= 10 && c < 40 && hdrModuleSku < 0) hdrModuleSku = c
+          else if (cell.includes('PRICE') && cell.includes('WALLMOUNT') && c >= 45 && hdrModPrice < 0) hdrModPrice = c
+          else if (cell.includes('PRICE') && cell.includes('CABINET') && c >= 45 && hdrCabPrice < 0) hdrCabPrice = c
+          else if ((cell === 'PKT SKU ERP' || (cell.includes('PKT') && cell.includes('SKU ERP'))) && c >= 45 && hdrModSku < 0) hdrModSku = c
+          else if ((cell === 'FNC SKU ERP' || (cell.includes('FNC') && cell.includes('SKU ERP'))) && c >= 45 && hdrCabSku < 0) hdrCabSku = c
+          else if (cell === 'SKU ERP' && hdrModPrice >= 0 && (hdrCabPrice < 0 || c < hdrCabPrice) && c > hdrModPrice && hdrModSku < 0) hdrModSku = c
+          else if (cell === 'SKU ERP' && hdrCabPrice >= 0 && c > hdrCabPrice && hdrCabSku < 0) hdrCabSku = c
+        }
+      }
       let seq = 0
       for (let i = 1; i < rows.length; i++) {
         const r = rows[i]
@@ -1579,23 +1630,34 @@ export function parseSheetRows(categoryId: string, rawCsv: string, categoryExtra
 
         if (masterFormat) {
           const no = Number(rawNo)
-          const moduleSku = (r[16] || '').trim()
-          // The exported Google Sheet retains blank BF/BJ image cells. New master
-          // exports therefore place the literal package SKUs in BG/BK (58/62); keep
-          // the prior compact export layout as a fallback for existing imports.
+          const moduleSku = (r[hdrModuleSku >= 0 ? hdrModuleSku : 16] || '').trim()
+          const hasHeaderPositions = hdrModPrice >= 0 && hdrCabPrice >= 0 && hdrModSku >= 0 && hdrCabSku >= 0
           const usesImageColumns = !(r[57] || '').trim() && Boolean((r[62] || '').trim())
-          const variants = [
-            {
-              kind: 'MODULAR',
-              price: parsePrice(r[55]),
-              skuErp: (usesImageColumns ? r[58] : r[57] || '').trim(),
-            },
-            {
-              kind: 'CABINET',
-              price: parsePrice(usesImageColumns ? r[59] : r[58]),
-              skuErp: (usesImageColumns ? r[62] : r[60] || '').trim(),
-            },
-          ]
+          const variants = hasHeaderPositions
+            ? [
+                {
+                  kind: 'MODULAR',
+                  price: parsePrice(r[hdrModPrice]),
+                  skuErp: (r[hdrModSku] || '').trim(),
+                },
+                {
+                  kind: 'CABINET',
+                  price: parsePrice(r[hdrCabPrice]),
+                  skuErp: (r[hdrCabSku] || '').trim(),
+                },
+              ]
+            : [
+                {
+                  kind: 'MODULAR',
+                  price: parsePrice(r[55]),
+                  skuErp: (usesImageColumns ? r[58] : r[57] || '').trim(),
+                },
+                {
+                  kind: 'CABINET',
+                  price: parsePrice(usesImageColumns ? r[59] : r[58]),
+                  skuErp: (usesImageColumns ? r[62] : r[60] || '').trim(),
+                },
+              ]
           for (const variant of variants) {
             // An incomplete master package is intentionally not assigned a made-up SKU.
             if (variant.price <= 0 || !variant.skuErp) continue
@@ -1679,6 +1741,24 @@ export function parseSheetRows(categoryId: string, rawCsv: string, categoryExtra
     // 10. AV: Qiangli Module
     // ==========================================
     case 'qiangli': {
+      let hdrPrice = -1
+      let hdrSkuErp = -1
+      let hdrRefresh = -1
+      let hdrSku = -1
+      let hdrHpp = -1
+      for (let h = 0; h < Math.min(6, rows.length); h++) {
+        const hr = rows[h] || []
+        for (let c = 0; c < hr.length; c++) {
+          const cell = (hr[c] || '').trim().replace(/\s+/g, ' ').toUpperCase()
+          if (cell === 'PRICE' && c >= 10 && c < 40 && hdrPrice < 0) hdrPrice = c
+          else if (cell === 'SKU ERP' && c >= 10 && c < 40 && hdrSkuErp < 0) hdrSkuErp = c
+          else if (cell === 'REFRESH RATE' && c >= 10 && c < 40 && hdrRefresh < 0) hdrRefresh = c
+          else if (cell === 'SKU' && c >= 40) hdrSku = c
+          else if ((cell === 'CAPITAL +' || cell === 'SHIPPING COST') && c >= 10 && c < 40) hdrHpp = c
+        }
+      }
+      if (hdrHpp < 0 && hdrPrice >= 17) hdrHpp = 14
+
       let seq = 0
       for (let i = 1; i < rows.length; i++) {
         const r = rows[i]
@@ -1689,12 +1769,18 @@ export function parseSheetRows(categoryId: string, rawCsv: string, categoryExtra
         const type = r[masterFormat ? 2 : 1]?.trim() || ''
         const desc = r[masterFormat ? 3 : 2]?.trim() || ''
         const size = r[masterFormat ? 4 : 3]?.trim() || ''
-        const price = parsePrice(r[masterFormat ? 15 : 4])
-        const refresh = r[masterFormat ? 18 : 5]?.trim() || ''
-        const skuErp = masterFormat ? r[16]?.trim() || '' : ''
-        const hpp = masterFormat ? parsePrice(r[13]) : undefined
+        const priceCol = masterFormat ? (hdrPrice >= 0 ? hdrPrice : 15) : 4
+        const refreshCol = masterFormat ? (hdrRefresh >= 0 ? hdrRefresh : 18) : 5
+        const skuErpCol = masterFormat ? (hdrSkuErp >= 0 ? hdrSkuErp : 16) : -1
+        const hppCol = masterFormat ? (hdrHpp >= 0 ? hdrHpp : 13) : -1
+        const skuCol = masterFormat ? (hdrSku >= 0 ? hdrSku : 63) : 6
+
+        const price = parsePrice(r[priceCol])
+        const refresh = r[refreshCol]?.trim() || ''
+        const skuErp = skuErpCol >= 0 ? (r[skuErpCol]?.trim() || '') : ''
+        const hpp = hppCol >= 0 ? parsePrice(r[hppCol]) : undefined
         const no = masterFormat ? Number(r[0]) : seq + 1
-        const sku = r[masterFormat ? 63 : 6]?.trim() || skuErp || `${categoryId}-${no}`
+        const sku = r[skuCol]?.trim() || skuErp || `${categoryId}-${no}`
         seq++
 
         let actualModel = desc || rawModel
@@ -2533,7 +2619,7 @@ async function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: T) => P
   return results
 }
 
-async function fetchWithRetry(url: string, retries = 3, timeoutMs = 15000): Promise<string> {
+async function fetchWithRetry(url: string, retries = 4, timeoutMs = 20000): Promise<string> {
   for (let attempt = 1; attempt <= retries; attempt++) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -2550,13 +2636,17 @@ async function fetchWithRetry(url: string, retries = 3, timeoutMs = 15000): Prom
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`)
       }
-      return await response.text()
+      const text = await response.text()
+      if (/^<!doctype\s+html|^<html/i.test(text.trimStart())) {
+        throw new Error('GOOGLE_SHEETS_HTML_ERROR')
+      }
+      return text
     } catch (err: any) {
       clearTimeout(timer)
       if (attempt === retries) {
         throw err
       }
-      await new Promise((r) => setTimeout(r, 600 * attempt))
+      await new Promise((r) => setTimeout(r, 700 * attempt))
     }
   }
   throw new Error('Fetch failed after retries')
@@ -2569,10 +2659,20 @@ export async function collectCatalogSources() {
     const url = cat.customUrl || `${BASE_CSV_URL}${cat.gid}`
     const fetchedAt = new Date().toISOString()
     try {
-      let csv = await fetchWithRetry(url, 2, 15000)
+      let csv = await fetchWithRetry(url, 4, 20000)
       let items = csv.trim() ? parseSheetRows(cat.id, csv, categoryExtra) : []
+      // Google Sheets recalculations can momentarily export truncated LED Cube rows.
+      if (cat.id === 'led_cube' && items.length < 5) {
+        await new Promise((r) => setTimeout(r, 1500))
+        const retryCsv = await fetchWithRetry(url, 2, 20000)
+        const retryItems = retryCsv.trim() ? parseSheetRows(cat.id, retryCsv, categoryExtra) : []
+        if (retryItems.length > items.length) {
+          csv = retryCsv
+          items = retryItems
+        }
+      }
       if (!items.length && cat.fallbackGid) {
-        const fallbackCsv = await fetchWithRetry(`${BASE_CSV_URL}${cat.fallbackGid}`, 2, 15000)
+        const fallbackCsv = await fetchWithRetry(`${BASE_CSV_URL}${cat.fallbackGid}`, 3, 20000)
         if (fallbackCsv.trim()) {
           const fallbackItems = parseSheetRows(cat.id, fallbackCsv, categoryExtra)
           if (fallbackItems.length) {
@@ -2585,6 +2685,8 @@ export async function collectCatalogSources() {
       const parsed = Papa.parse<string[]>(csv, { skipEmptyLines: 'greedy' }).data
       const formulaErrors: Array<{ row: number; column: number; value: string }> = []
       parsed.forEach((row, r) => row.forEach((value, c) => {
+        // LED Poster retains a dead unused spacer column (#REF!) and unpriced Flexible tail rows.
+        if (cat.id === 'led_poster' && (c === 1 || !parsePrice(row[15]))) return
         if (/^#(REF!|VALUE!|DIV\/0!|N\/A|ERROR!|NAME\?|NUM!)/.test(value.trim())) formulaErrors.push({ row: r + 1, column: c + 1, value })
       }))
       return { ...cat, sourceHash: crypto.createHash('sha256').update(csv).digest('hex'), fetchedAt, status: 'OK', items, formulaErrors }

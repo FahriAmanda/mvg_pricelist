@@ -261,3 +261,46 @@ test('LED Rental keeps ERP SKU mapping while taking live Google Sheet cash and c
   assert.equal(qiangliItem.price, 12000000);
   assert.equal(qiangliItem.metadata.hargaKredit, 13200000);
 });
+
+test('Modern Moka SFX headers parse SKU ERP and PRICE without reading Foto column', () => {
+  const mokaCsv = Papa.unparse([
+    ['No.', 'SKU ERP', 'Foto', 'Nama Produk', 'PRICE', 'DESKRIPSI', 'CATEGORY'],
+    ['1', 'SFX-260727-HZN-01', '', 'Hazer 1500W', 'Rp 2.850.000', 'Mesin kabut panggung', 'HAZER'],
+  ]);
+  const parsed = context.parse('mvg_moka_effect', mokaCsv);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].sku, 'SFX-260727-HZN-01');
+  assert.equal(parsed[0].metadata.skuErp, 'SFX-260727-HZN-01');
+  assert.equal(parsed[0].price, 2850000);
+  assert.equal(parsed[0].model, 'Hazer 1500W');
+});
+
+test('Shifted 68-column master sheet resolves Qiangli and Instalasi LED headers accurately', () => {
+  const hdr = new Array(68).fill('');
+  hdr[0] = 'No'; hdr[1] = 'MODEL'; hdr[2] = 'TYPE'; hdr[3] = 'DETAIL'; hdr[4] = 'SIZE';
+  hdr[14] = 'CAPITAL +'; hdr[16] = 'FORMULA'; hdr[17] = 'PRICE'; hdr[18] = 'SKU ERP'; hdr[20] = 'REFRESH RATE';
+  hdr[57] = 'PRICE WALLMOUNT'; hdr[60] = 'PKT SKU ERP'; hdr[61] = 'PRICE WITH CABINET'; hdr[64] = 'FNC SKU ERP';
+  hdr[67] = 'SKU';
+
+  const row = new Array(68).fill('');
+  row[0] = '1'; row[1] = 'Q2 Pro'; row[2] = 'Indoor'; row[3] = 'Qiangli Q2 Pro Indoor'; row[4] = '320x160';
+  row[14] = 'Rp420.000'; row[16] = '13%'; row[17] = 'Rp495.000'; row[18] = 'QL-MOD-Q2PRO-IN'; row[20] = '3840Hz';
+  row[57] = 'Rp8.500.000'; row[60] = 'PKT-IN-Q2PRO'; row[61] = 'Rp11.900.000'; row[64] = 'FNC-IN-Q2PRO';
+  row[67] = 'QL-Q2PRO-IN';
+
+  const csv = Papa.unparse([hdr, row]);
+  const qiangli = context.parse('qiangli', csv);
+  assert.equal(qiangli.length, 1);
+  assert.equal(qiangli[0].sku, 'QL-Q2PRO-IN');
+  assert.equal(qiangli[0].metadata.skuErp, 'QL-MOD-Q2PRO-IN');
+  assert.equal(qiangli[0].price, 495000);
+  assert.equal(qiangli[0].metadata.hpp, 420000);
+  assert.equal(qiangli[0].refreshRate, '3840Hz');
+
+  const inst = context.parse('mvg_instalasi_led', csv);
+  assert.equal(inst.length, 2);
+  assert.equal(inst[0].sku, 'PKT-IN-Q2PRO');
+  assert.equal(inst[0].price, 8500000);
+  assert.equal(inst[1].sku, 'FNC-IN-Q2PRO');
+  assert.equal(inst[1].price, 11900000);
+});

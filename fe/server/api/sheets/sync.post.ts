@@ -52,7 +52,7 @@ export default defineEventHandler(async (event) => {
   // 1. Try running Hermes governance runner via docker exec (runs audited flow + readback + Fox notification)
   try {
     const { stdout } = await execAsync(
-      `docker exec hermes-vps python3 /opt/data/scripts/hermes_pricelist_governance.py --force --actor "${safeActor}"`,
+      `docker exec -u hermes hermes-vps python3 /opt/data/scripts/hermes_pricelist_governance.py --force --actor "${safeActor}"`,
       { timeout: 150000 }
     )
     const lines = stdout.trim().split('\n').map((l) => l.trim()).filter(Boolean)
@@ -80,7 +80,7 @@ export default defineEventHandler(async (event) => {
             mode: 'FORCE_MANUAL',
             actor: safeActor
           }),
-          signal: AbortSignal.timeout(120000)
+          signal: AbortSignal.timeout(150000)
         })
 
         if (res.status === 409 && attempt < 6) {

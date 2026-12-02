@@ -8,21 +8,44 @@ let erpStockMap: Record<string, any> = {}
 let erpWarehouses: Array<{ id: string; kode_gudang: string; nama_gudang: string }> = []
 let lastStockFetch=0
 let snapshotRequest: Promise<void> | null=null
+let lastSnapshotFetch = 0
+const SNAPSHOT_TTL_MS = 30000
 const base = () => process.env.MVG_API_BASE || 'https://be-mvg.mitravisualgroup.com'
 
-export async function fetchAllSheets(_force=false) {
+export async function fetchAllSheets(force=false) {
+  const hasCached = Boolean(store.version && store.categories?.length === SHEET_CATEGORIES.length)
+  if (!force && hasCached && (Date.now() - lastSnapshotFetch) < SNAPSHOT_TTL_MS) {
+    return {success:true,updated:false,totalItems:Object.values(store.itemsByCategory).reduce((n,a)=>n+a.length,0),lastSync:store.lastSync}
+  }
   if (!snapshotRequest) snapshotRequest=(async()=>{
-    const response=await fetch(`${base()}/api/marketing/pricelist-approved-snapshot`,{signal:AbortSignal.timeout(12000),headers:{Accept:'application/json'}})
-    if(!response.ok) throw createError({statusCode:503,statusMessage:'Snapshot harga Hermes belum tersedia; tidak mengambil harga mentah.'})
-    const data=await response.json()
-    if(!data.version || !data.itemsByCategory || !Array.isArray(data.categories) || data.categories.length!==SHEET_CATEGORIES.length) throw createError({statusCode:503,statusMessage:'Snapshot harga tidak lengkap'})
-    store.itemsByCategory=data.itemsByCategory
-    store.categoryExtra=data.categoryExtra||{}
-    store.lastSync=data.lastSync
-    store.contentHash=data.hash
-    store.version=data.version
-    store.governance=data.governance||{}
-    applyLiveStockToAllCategories()
+    let lastErr: unknown = null
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const response=await fetch(`${base()}/api/marketing/pricelist-approved-snapshot`,{signal:AbortSignal.timeout(30000),headers:{Accept:'application/json'}})
+        if(!response.ok) throw createError({statusCode:503,statusMessage:'Snapshot harga Hermes belum tersedia; tidak mengambil harga mentah.'})
+        const data=await response.json()
+        if(!data.version || !data.itemsByCategory || !Array.isArray(data.categories) || data.categories.length!==SHEET_CATEGORIES.length) throw createError({statusCode:503,statusMessage:'Snapshot harga tidak lengkap'})
+        store.itemsByCategory=data.itemsByCategory
+        store.categoryExtra=data.categoryExtra||{}
+        store.lastSync=data.lastSync
+        store.contentHash=data.hash
+        store.version=data.version
+        store.governance=data.governance||{}
+        lastSnapshotFetch = Date.now()
+        applyLiveStockToAllCategories()
+        return
+      } catch (err) {
+        lastErr = err
+        if (attempt < 2) await new Promise(r => setTimeout(r, 800))
+      }
+    }
+    if (hasCached) {
+      // Serve last verified snapshot when be-mvg is briefly unreachable instead of breaking UI reads.
+      console.warn('[Snapshot] Serving cached snapshot after transient fetch failure:', (lastErr as any)?.message || lastErr)
+      lastSnapshotFetch = Date.now() - Math.floor(SNAPSHOT_TTL_MS / 2)
+      return
+    }
+    throw lastErr
   })().finally(()=>{snapshotRequest=null})
   await snapshotRequest
   return {success:true,updated:true,totalItems:Object.values(store.itemsByCategory).reduce((n,a)=>n+a.length,0),lastSync:store.lastSync}
