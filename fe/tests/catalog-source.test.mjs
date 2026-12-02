@@ -9,7 +9,7 @@ import Papa from 'papaparse';
 const sourcePath = fs.existsSync('server/utils/catalogSource.ts') ? 'server/utils/catalogSource.ts' : 'server/utils/sheets.ts';
 const source = fs.readFileSync(sourcePath, 'utf8');
 const ast = ts.createSourceFile('source.ts', source, ts.ScriptTarget.Latest, true);
-const names = new Set(['parsePrice', 'formatRupiah', 'slugify', 'normalizeProductName', 'SHEET_CATEGORIES', 'DEFAULT_CATEGORY_EXTRA', 'MOKA_IMAGES', 'HOIST_LINKS', 'GAGA_LINKS', 'MEANREAL_LINKS', 'parseSheetRows']);
+const names = new Set(['parsePrice', 'formatRupiah', 'slugify', 'normalizeProductName', 'SHEET_CATEGORIES', 'DEFAULT_CATEGORY_EXTRA', 'MOKA_IMAGES', 'HOIST_LINKS', 'GAGA_LINKS', 'MEANREAL_LINKS', 'RENTAL_MASTER_REVISION_MAP', 'parseSheetRows']);
 const statements = ast.statements.filter(st => names.has(st.name?.text || (ts.isVariableStatement(st) ? st.declarationList.declarations[0].name.text : ''))).map(st => st.getText(ast));
 const context = { Papa, console, store: { categoryExtra: {} } };
 vm.createContext(context);
@@ -236,4 +236,28 @@ test('Novastar parses shifted 12zNmj columns, strips Apps Script col A, and skip
   assert.equal(parsed[0].metadata?.capitalHpp, 163331);
   assert.equal(parsed[0].metadata?.skuErp, 'RCV-261009-NOVANV7-01');
   assert.equal(parsed[0].description, 'Novastar Novastar NV7508 Receiving Card Receiving Card');
+});
+
+test('LED Rental keeps ERP SKU mapping while taking live Google Sheet cash and credit prices', () => {
+  const mavenCsv = Papa.unparse([
+    ['NO', 'PICTURE', 'BRAND', 'TYPE', 'CURVE', 'SIZE', 'HARA KREDIT ', 'HARGA CASH', 'DESKRIPSI'],
+    ['1', '', 'Unilumin Lampro', 'MAVEN P3.9 OUTDOOR', 'No Curve', '1000x500', 'Rp13.200.000', 'Rp12.000.000', 'Maven P3.9 Outdoor'],
+  ]);
+  const [mavenItem] = context.parse('mvg_rental_maven', mavenCsv);
+  assert.equal(mavenItem.sku, 'RNT-260927-LEDREN-09');
+  assert.equal(mavenItem.metadata.skuErp, 'RNT-260927-LEDREN-09');
+  assert.equal(mavenItem.metadata.legacySku, 'RNT-MVN-1');
+  assert.equal(mavenItem.price, 12000000);
+  assert.equal(mavenItem.metadata.hargaCash, 12000000);
+  assert.equal(mavenItem.metadata.hargaKredit, 13200000);
+
+  const qiangliCsv = Papa.unparse([
+    ['NO', 'PICTURE', 'BRAND', 'TYPE', 'CURVE', 'SIZE', 'HARGA KREDIT', 'HARGA CASH', 'DESKRIPSI'],
+    ['1', '', 'QiangLi', 'MAVIC P3.9 Outdoor', 'No', '1000x500', 'Rp13.200.000', 'Rp12.000.000', 'MAVIC P3.9 OUTDOOR'],
+  ]);
+  const [qiangliItem] = context.parse('mvg_rental_qiangli', qiangliCsv);
+  assert.equal(qiangliItem.sku, 'RNT-QL-1');
+  assert.equal(qiangliItem.metadata.skuErp, 'RNT-QL-1');
+  assert.equal(qiangliItem.price, 12000000);
+  assert.equal(qiangliItem.metadata.hargaKredit, 13200000);
 });

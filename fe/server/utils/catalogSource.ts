@@ -618,8 +618,8 @@ const MEANREAL_LINKS: Record<string, string> = {
 }
 
 /**
- * Mapping Resmi Master Penyelarasan LED Rental dari Google Sheets gid=401224528
- * Menyelaraskan SKU Katalog, SKU ERP resmi, Cash Price, Bottom Price, XPartner, dan Kredit Price
+ * Mapping ERP SKU LED Rental (legacy reference snapshot gid=401224528).
+ * Live cash/credit columns from each category sheet take precedence over static fallback numbers.
  */
 const RENTAL_MASTER_REVISION_MAP: Record<string, {
   erpSku: string
@@ -806,8 +806,9 @@ export function parseSheetRows(categoryId: string, rawCsv: string, categoryExtra
         const rentalOverride = RENTAL_MASTER_REVISION_MAP[baseCatalogSku]
 
         const sku = rentalOverride?.erpSku || baseCatalogSku
-        const finalCash = rentalOverride?.cash ?? (rawHargaCash > 0 ? rawHargaCash : rawHargaKredit)
-        const finalKredit = rentalOverride?.kredit ?? rawHargaKredit
+        const sheetCash = rawHargaCash > 0 ? rawHargaCash : rawHargaKredit
+        const finalCash = sheetCash > 0 ? sheetCash : (rentalOverride?.cash ?? 0)
+        const finalKredit = rawHargaKredit > 0 ? rawHargaKredit : (rentalOverride?.kredit ?? 0)
         const finalXpartner = rentalOverride?.xpartner ?? null
         const finalBottom = rentalOverride?.bottom ?? null
         const price = finalCash > 0 ? finalCash : finalKredit
