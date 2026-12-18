@@ -160,7 +160,7 @@ export const SHEET_CATEGORIES: Array<{
     id: 'novastar',
     name: 'Novastar',
     catalog: 'av',
-    customUrl: 'https://docs.google.com/spreadsheets/d/12zNmj6xWLf8Zmd8YIcaUavodTY8AEFmh7jdA06Lq9ZU/export?format=csv&gid=958507118',
+    customUrl: 'https://docs.google.com/spreadsheets/d/1LcCyULM6UJ_c5wKFWF3fgMX350PMMGeGSCZrRUl3148/export?format=csv&gid=958507118',
     icon: 'Zap',
     description: 'NovaStar Receiving Cards, Sending Cards & Video Processors'
   },
