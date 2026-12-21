@@ -200,8 +200,8 @@ export const SHEET_CATEGORIES: Array<{
     id: 'magnustek_tkdn',
     name: 'Magnustek TKDN',
     catalog: 'av',
-    gid: '1564770284',
-    fallbackGid: '1551676398',
+    // Active tab MAGNUSTEK_MODULE（副本）(gid=1551676398); former primary gid=1564770284 is empty (0B CSV / 0 values).
+    gid: '1551676398',
     icon: 'ShieldCheck',
     description: 'LED Videotron Magnustek Bersertifikat Resmi TKDN Kemenperin'
   },
